@@ -25,7 +25,7 @@ function TierListPage({ user, onLogout }) {
   const [movies, setMovies] = useState([])
   const [tiers, setTiers] = useState(EMPTY_TIERS)
   const [loading, setLoading] = useState(true)
-  const [showMinus, setShowMinus] = useState(true)
+  const [showMinus, setShowMinus] = useState(false)
   const [dragged, setDragged] = useState(null)
   const [dropTarget, setDropTarget] = useState(null) // { zone, itemId, position: 'before' | 'after' }
   const [expandedId, setExpandedId] = useState(null)
