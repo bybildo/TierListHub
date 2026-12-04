@@ -254,7 +254,7 @@ function TierListPage({ user, onLogout }) {
           moveItem(item.id, zone, '-')
         }}
         title={item.title}
-        className={`relative w-16 sm:w-20 shrink-0 flex flex-col items-center cursor-grab active:cursor-grabbing select-none transition-opacity ${
+        className={`relative w-full sm:w-20 shrink-0 flex flex-col items-center cursor-grab active:cursor-grabbing select-none transition-opacity ${
           isDragged ? 'opacity-40' : ''
         }`}
       >
@@ -266,7 +266,7 @@ function TierListPage({ user, onLogout }) {
           <div className="absolute -right-1.5 top-0 w-1 h-16 sm:h-20 bg-white/80 rounded-full z-10 pointer-events-none" />
         )}
 
-        <div className="w-16 h-16 sm:w-20 sm:h-20 aspect-square rounded-lg overflow-hidden bg-neutral-800 shadow">
+        <div className="w-full aspect-square sm:w-20 sm:h-20 rounded-lg overflow-hidden bg-neutral-800 shadow">
           {item.imageUrl && (
             <img
               src={item.imageUrl}
@@ -335,14 +335,14 @@ function TierListPage({ user, onLogout }) {
                     if (dropTarget) setDropTarget(null)
                   }}
                   onDrop={() => handleDropOnZone(tier.id)}
-                  className="flex min-h-[84px] sm:min-h-[100px] bg-neutral-900/70"
+                  className="flex min-h-[60px] sm:min-h-[100px] bg-neutral-900/70"
                 >
                   <div
-                    className={`w-16 sm:w-20 sm:text-2xl shrink-0 flex items-center justify-center text-xl font-semibold ${tier.colorClass}`}
+                    className={`w-10 sm:w-20 text-base sm:text-2xl shrink-0 flex items-center justify-center font-semibold ${tier.colorClass}`}
                   >
                     {tier.label}
                   </div>
-                  <div className="flex-1 p-2 sm:p-3 flex flex-wrap gap-2 items-center">
+                  <div className="flex-1 p-1.5 sm:p-3 grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:gap-2 items-start sm:items-center">
                     {tiers[tier.id]
                       .map((id) => moviesById.get(id))
                       .filter(Boolean)
@@ -361,7 +361,7 @@ function TierListPage({ user, onLogout }) {
               className="bg-neutral-900 border border-neutral-800 rounded-xl p-3 sm:p-4 min-h-[104px]"
             >
               <p className="text-xs text-neutral-400 mb-3">Нерозподілені</p>
-              <div className="flex flex-wrap gap-2">
+              <div className="grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:gap-2">
                 {remained.map((item) => renderItem(item, 'remained'))}
               </div>
             </div>

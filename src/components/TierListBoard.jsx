@@ -1,5 +1,16 @@
-import { useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { Edit3, Eye, EyeOff, Plus, Search, Trash2, Loader2 } from 'lucide-react'
+import {
+  DndContext,
+  DragOverlay,
+  MouseSensor,
+  TouchSensor,
+  pointerWithin,
+  useDroppable,
+  useSensor,
+  useSensors,
+} from '@dnd-kit/core'
+import { SortableContext, rectSortingStrategy, useSortable } from '@dnd-kit/sortable'
 import {
   useCategoryPins,
   useCreatePin,
@@ -12,10 +23,100 @@ import { searchImages } from '../serpapi'
 const TIERS = [
   { id: 's', label: 'S', bg: 'bg-amber-400 text-black' },
   { id: 'a', label: 'A', bg: 'bg-amber-500 text-black' },
-  { id: 'b', label: 'B', bg: 'bg-orange-500  text-black' },
-  { id: 'c', label: 'C', bg: 'bg-red-500  text-black' },
-  { id: 'd', label: 'D', bg: 'bg-red-600  text-black' },
+  { id: 'b', label: 'B', bg: 'bg-orange-500 text-black' },
+  { id: 'c', label: 'C', bg: 'bg-red-500 text-black' },
+  { id: 'd', label: 'D', bg: 'bg-red-600 text-black' },
 ]
+
+function DroppableZone({ id, className, onClick, children }) {
+  const { setNodeRef } = useDroppable({ id })
+  return (
+    <div ref={setNodeRef} onClick={onClick} className={className}>
+      {children}
+    </div>
+  )
+}
+
+const SortablePin = memo(function SortablePin({
+  pin,
+  tierId,
+  isOwner,
+  editPinsMode,
+  isEditor,
+  isSelected,
+  isExpanded,
+  onPinClick,
+  onContextMenu,
+  onToggleExpand,
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
+    id: pin.id,
+    disabled: !isOwner || editPinsMode,
+  })
+
+  const style = {
+    transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined,
+    transition: isDragging ? undefined : transition,
+  }
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      {...attributes}
+      {...listeners}
+      onContextMenu={onContextMenu}
+      onClick={onPinClick}
+      className={`group relative flex w-16 shrink-0 select-none will-change-transform flex-col overflow-hidden rounded-lg border bg-zinc-900 transition-colors sm:w-24 ${
+        isDragging ? 'touch-none opacity-30' : 'touch-manipulation'
+      } ${isOwner || (editPinsMode && isEditor) ? 'cursor-pointer' : ''} ${
+        isSelected
+          ? 'border-amber-400 ring-2 ring-amber-400/60'
+          : editPinsMode && isEditor
+            ? 'border-amber-500/50 hover:border-amber-400'
+            : 'border-zinc-700'
+      }`}
+    >
+      <div className="relative h-16 w-16 shrink-0 bg-zinc-800 sm:h-24 sm:w-24">
+        {pin.imageUrl ? (
+          <img
+            src={pin.imageUrl}
+            alt={pin.text}
+            draggable={false}
+            loading="lazy"
+            decoding="async"
+            className="h-full w-full select-none object-cover pointer-events-none"
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center p-1 text-center text-[11px] text-zinc-400">
+            Без фото
+          </div>
+        )}
+        {editPinsMode && isEditor && (
+          <div className="absolute top-1 right-1 rounded bg-black/75 p-1 text-amber-400">
+            <Edit3 className="h-3 w-3" />
+          </div>
+        )}
+      </div>
+      <div
+        onClick={onToggleExpand}
+        title="Натисніть, щоб розгорнути текст"
+        className={`px-1.5 py-1 text-center text-[11px] leading-tight text-zinc-200 ${
+          isExpanded ? 'break-words' : 'line-clamp-2'
+        }`}
+      >
+        {pin.text}
+      </div>
+    </div>
+  )
+})
 
 export default function TierListBoard({ category, tierList, currentUser, readOnly = false }) {
   const categoryId = category.id
@@ -27,9 +128,8 @@ export default function TierListBoard({ category, tierList, currentUser, readOnl
   const deletePinMutation = useDeletePin(categoryId)
 
   const [selectedPinId, setSelectedPinId] = useState(null)
-  const [draggedPinId, setDraggedPinId] = useState(null)
-  const [dragOverPinId, setDragOverPinId] = useState(null)
-  const [dragOverSide, setDragOverSide] = useState('before')
+  const [optimisticTiers, setOptimisticTiers] = useState(null)
+  const [activeDragId, setActiveDragId] = useState(null)
   const [showHidden, setShowHidden] = useState(false)
   const [expandedTextIds, setExpandedTextIds] = useState(() => new Set())
   const [previewPin, setPreviewPin] = useState(null)
@@ -47,6 +147,15 @@ export default function TierListBoard({ category, tierList, currentUser, readOnl
   const [searchResults, setSearchResults] = useState([])
   const [searchingImages, setSearchingImages] = useState(false)
   const [searchError, setSearchError] = useState('')
+
+  const sensors = useSensors(
+    useSensor(MouseSensor, {
+      activationConstraint: { distance: 5 },
+    }),
+    useSensor(TouchSensor, {
+      activationConstraint: { delay: 150, tolerance: 5 },
+    }),
+  )
 
   const isOwner = !readOnly && Boolean(currentUser && tierList && currentUser.id === tierList.userId)
   const isEditor =
@@ -67,7 +176,8 @@ export default function TierListBoard({ category, tierList, currentUser, readOnl
     if (!tierList) {
       return { s: [], a: [], b: [], c: [], d: [], hidden: [], unallocated: [] }
     }
-    const base = tierList.tiers || {}
+    const base = optimisticTiers || tierList.tiers || {}
+
     const s = (base.s || []).filter((id) => pinsMap.has(id))
     const a = (base.a || []).filter((id) => pinsMap.has(id))
     const b = (base.b || []).filter((id) => pinsMap.has(id))
@@ -79,7 +189,12 @@ export default function TierListBoard({ category, tierList, currentUser, readOnl
     const unallocated = pins.filter((p) => !usedSet.has(p.id)).map((p) => p.id)
 
     return { s, a, b, c, d, hidden, unallocated }
-  }, [tierList, pins, pinsMap])
+  }, [tierList, optimisticTiers, pins, pinsMap])
+
+  const findContainer = (id) => {
+    if (id in computed) return id
+    return Object.keys(computed).find((key) => computed[key].includes(id))
+  }
 
   const movePinToTier = (pinId, targetTier, targetPinId = null, side = 'before') => {
     if (!isOwner || !pinId || !tierList) return
@@ -111,13 +226,162 @@ export default function TierListBoard({ category, tierList, currentUser, readOnl
     }
 
     setSelectedPinId(null)
-    setDraggedPinId(null)
-    setDragOverPinId(null)
+    setOptimisticTiers(nextTiers)
 
-    updateTierListMutation.mutate({
-      tierListId: tierList.id,
-      updates: { tiers: nextTiers },
-    })
+    updateTierListMutation.mutate(
+      {
+        tierListId: tierList.id,
+        updates: { tiers: nextTiers },
+      },
+      {
+        onSettled: () => setOptimisticTiers(null),
+      },
+    )
+  }
+
+  useEffect(() => {
+    const root = document.documentElement
+    const body = document.body
+
+    if (activeDragId) {
+      root.style.overscrollBehavior = 'none'
+      body.style.overscrollBehavior = 'none'
+      body.style.overflow = 'hidden'
+      body.style.touchAction = 'none'
+    } else {
+      root.style.overscrollBehavior = ''
+      body.style.overscrollBehavior = ''
+      body.style.overflow = ''
+      body.style.touchAction = ''
+    }
+
+    return () => {
+      root.style.overscrollBehavior = ''
+      body.style.overscrollBehavior = ''
+      body.style.overflow = ''
+      body.style.touchAction = ''
+    }
+  }, [activeDragId])
+
+  const handleDragStart = (event) => {
+    if (!isOwner || editPinsMode) return
+    setActiveDragId(event.active.id)
+    setSelectedPinId(null)
+  }
+
+  const lastDragOverTimeRef = useRef(0)
+
+  const handleDragOver = (event) => {
+    const { active, over } = event
+    if (!over || !isOwner || editPinsMode) return
+
+    const now = Date.now()
+    if (now - lastDragOverTimeRef.current < 100) return
+
+    const activeId = active.id
+    const overId = over.id
+    if (activeId === overId) return
+
+    const fromZone = findContainer(activeId)
+    const toZone = findContainer(overId)
+
+    if (!fromZone || !toZone || fromZone === toZone) return
+
+    lastDragOverTimeRef.current = now
+
+    const nextTiers = {
+      s: computed.s.filter((id) => id !== activeId),
+      a: computed.a.filter((id) => id !== activeId),
+      b: computed.b.filter((id) => id !== activeId),
+      c: computed.c.filter((id) => id !== activeId),
+      d: computed.d.filter((id) => id !== activeId),
+      unranked: computed.hidden.filter((id) => id !== activeId),
+    }
+
+    if (toZone !== 'unallocated') {
+      const dbKey = toZone === 'hidden' ? 'unranked' : toZone
+      const targetArr = [...nextTiers[dbKey]]
+
+      if (overId in computed) {
+        targetArr.push(activeId)
+      } else {
+        const overIndex = targetArr.indexOf(overId)
+        if (overIndex !== -1) {
+          targetArr.splice(overIndex, 0, activeId)
+        } else {
+          targetArr.push(activeId)
+        }
+      }
+      nextTiers[dbKey] = targetArr
+    }
+
+    setOptimisticTiers(nextTiers)
+  }
+
+  const handleDragEnd = (event) => {
+    const { active, over } = event
+    setActiveDragId(null)
+
+    if (!over || !isOwner || editPinsMode) {
+      setOptimisticTiers(null)
+      return
+    }
+
+    const activeId = active.id
+    const overId = over.id
+    const fromZone = findContainer(activeId)
+    const toZone = findContainer(overId)
+
+    if (!fromZone || !toZone) {
+      setOptimisticTiers(null)
+      return
+    }
+
+    const nextTiers = {
+      s: computed.s.filter((id) => id !== activeId),
+      a: computed.a.filter((id) => id !== activeId),
+      b: computed.b.filter((id) => id !== activeId),
+      c: computed.c.filter((id) => id !== activeId),
+      d: computed.d.filter((id) => id !== activeId),
+      unranked: computed.hidden.filter((id) => id !== activeId),
+    }
+
+    if (toZone !== 'unallocated') {
+      const dbKey = toZone === 'hidden' ? 'unranked' : toZone
+      const targetArr = [...nextTiers[dbKey]]
+
+      if (overId in computed || activeId === overId) {
+        const currentIdx = computed[toZone].indexOf(activeId)
+        if (currentIdx !== -1 && fromZone === toZone) {
+          targetArr.splice(currentIdx, 0, activeId)
+        } else {
+          targetArr.push(activeId)
+        }
+      } else {
+        const fromIndex = computed[fromZone].indexOf(activeId)
+        const toIndex = computed[toZone].indexOf(overId)
+        const side = fromZone === toZone && fromIndex < toIndex ? 'after' : 'before'
+        const idx = targetArr.indexOf(overId)
+        if (idx !== -1) {
+          targetArr.splice(side === 'after' ? idx + 1 : idx, 0, activeId)
+        } else {
+          targetArr.push(activeId)
+        }
+      }
+      nextTiers[dbKey] = targetArr
+    }
+
+    setOptimisticTiers(nextTiers)
+
+    updateTierListMutation.mutate(
+      {
+        tierListId: tierList.id,
+        updates: { tiers: nextTiers },
+      },
+      {
+        onSettled: () => setOptimisticTiers(null),
+      },
+    )
   }
 
   const toggleExpandText = (e, pinId) => {
@@ -180,38 +444,18 @@ export default function TierListBoard({ category, tierList, currentUser, readOnl
   const renderPin = (pinId, tierId) => {
     const pin = pinsMap.get(pinId)
     if (!pin) return null
-    const isSelected = selectedPinId === pinId
-    const isDragOver = dragOverPinId === pinId && draggedPinId !== pinId
-    const isExpanded = expandedTextIds.has(pinId)
 
     return (
-      <div
+      <SortablePin
         key={pinId}
-        draggable={isOwner && !editPinsMode}
-        onDragStart={(e) => {
-          if (!isOwner || editPinsMode) return
-          e.dataTransfer.effectAllowed = 'move'
-          setDraggedPinId(pinId)
-        }}
-        onDragEnd={() => {
-          setDraggedPinId(null)
-          setDragOverPinId(null)
-        }}
-        onDragOver={(e) => {
-          if (!isOwner || editPinsMode || !draggedPinId || draggedPinId === pinId) return
-          e.preventDefault()
-          e.stopPropagation()
-          const rect = e.currentTarget.getBoundingClientRect()
-          const side = e.clientX < rect.left + rect.width / 2 ? 'before' : 'after'
-          setDragOverPinId(pinId)
-          setDragOverSide(side)
-        }}
-        onDrop={(e) => {
-          if (!isOwner || editPinsMode || !draggedPinId) return
-          e.preventDefault()
-          e.stopPropagation()
-          movePinToTier(draggedPinId, tierId, pinId, dragOverSide)
-        }}
+        pin={pin}
+        tierId={tierId}
+        isOwner={isOwner}
+        editPinsMode={editPinsMode}
+        isEditor={isEditor}
+        isSelected={selectedPinId === pinId}
+        isExpanded={expandedTextIds.has(pinId)}
+        onToggleExpand={(e) => toggleExpandText(e, pinId)}
         onContextMenu={(e) => {
           if (isOwner && !editPinsMode && tierId === 'unallocated') {
             e.preventDefault()
@@ -219,7 +463,7 @@ export default function TierListBoard({ category, tierList, currentUser, readOnl
             movePinToTier(pinId, 'hidden')
           }
         }}
-        onClick={(e) => {
+        onPinClick={(e) => {
           e.stopPropagation()
           if (readOnly) {
             setPreviewPin(pin)
@@ -235,52 +479,14 @@ export default function TierListBoard({ category, tierList, currentUser, readOnl
           if (selectedPinId && selectedPinId !== pinId) {
             movePinToTier(selectedPinId, tierId, pinId, 'before')
           } else {
-            setSelectedPinId(isSelected ? null : pinId)
+            setSelectedPinId(selectedPinId === pinId ? null : pinId)
           }
         }}
-        className={`group relative flex w-24 shrink-0 flex-col overflow-hidden rounded-lg border bg-zinc-900 transition ${isOwner || (editPinsMode && isEditor) ? 'cursor-pointer' : ''
-          } ${isSelected
-            ? 'border-amber-400 ring-2 ring-amber-400/60'
-            : editPinsMode && isEditor
-              ? 'border-amber-500/50 hover:border-amber-400'
-              : 'border-zinc-700'
-          } ${isDragOver
-            ? dragOverSide === 'before'
-              ? 'border-l-4 border-l-sky-400'
-              : 'border-r-4 border-r-sky-400'
-            : ''
-          }`}
-      >
-        <div className="relative h-24 w-24 shrink-0 bg-zinc-800">
-          {pin.imageUrl ? (
-            <img
-              src={pin.imageUrl}
-              alt={pin.text}
-              draggable={false}
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center p-1 text-center text-[11px] text-zinc-400">
-              Без фото
-            </div>
-          )}
-          {editPinsMode && isEditor && (
-            <div className="absolute top-1 right-1 rounded bg-black/75 p-1 text-amber-400">
-              <Edit3 className="h-3 w-3" />
-            </div>
-          )}
-        </div>
-        <div
-          onClick={(e) => toggleExpandText(e, pinId)}
-          title="Натисніть, щоб розгорнути текст"
-          className={`px-1.5 py-1 text-center text-[11px] leading-tight text-zinc-200 ${isExpanded ? 'break-words' : 'line-clamp-2'
-            }`}
-        >
-          {pin.text}
-        </div>
-      </div>
+      />
     )
   }
+
+  const activeDragPin = activeDragId ? pinsMap.get(activeDragId) : null
 
   return (
     <div>
@@ -290,7 +496,7 @@ export default function TierListBoard({ category, tierList, currentUser, readOnl
             {editPinsMode
               ? 'Режим редагування: натисни на пін, щоб змінити текст або фото'
               : isOwner
-                ? 'Перетягуй піни або натисни на пін, щоб перемістити'
+                ? 'Перетягуй піни (на телефоні — затисни) або натисни, щоб перемістити'
                 : ''}
           </p>
           <div className="flex flex-wrap items-center gap-2">
@@ -300,10 +506,11 @@ export default function TierListBoard({ category, tierList, currentUser, readOnl
                   setEditPinsMode((v) => !v)
                   setSelectedPinId(null)
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${editPinsMode
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                  editPinsMode
                     ? 'border-amber-500 bg-amber-500/20 text-amber-300'
                     : 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800'
-                  }`}
+                }`}
               >
                 <Edit3 className="h-3.5 w-3.5" />
                 {editPinsMode ? 'Завершити редагування' : 'Режим редагування'}
@@ -325,70 +532,100 @@ export default function TierListBoard({ category, tierList, currentUser, readOnl
         </div>
       )}
 
-      <div className="overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950">
-        {TIERS.map((tier) => (
-          <div
-            key={tier.id}
-            onDragOver={(e) => isOwner && !editPinsMode && e.preventDefault()}
-            onDrop={() =>
-              isOwner && !editPinsMode && draggedPinId && movePinToTier(draggedPinId, tier.id)
-            }
-            onClick={() =>
-              isOwner && !editPinsMode && selectedPinId && movePinToTier(selectedPinId, tier.id)
-            }
-            className="flex min-h-28 border-b border-zinc-800 last:border-b-0"
-          >
-            <div
-              className={`flex w-16 shrink-0 items-center justify-center text-xl font-black sm:w-20 ${tier.bg}`}
+      <DndContext
+        sensors={sensors}
+        collisionDetection={pointerWithin}
+        onDragStart={handleDragStart}
+        onDragOver={handleDragOver}
+        onDragEnd={handleDragEnd}
+      >
+        <div className="overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950">
+          {TIERS.map((tier) => (
+            <DroppableZone
+              key={tier.id}
+              id={tier.id}
+              onClick={() =>
+                isOwner && !editPinsMode && selectedPinId && movePinToTier(selectedPinId, tier.id)
+              }
+              className="flex min-h-16 border-b border-zinc-800 last:border-b-0 sm:min-h-28"
             >
-              {tier.label}
-            </div>
-            <div className="flex flex-1 flex-wrap items-start gap-2 p-2">
-              {computed[tier.id].map((id) => renderPin(id, tier.id))}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {isOwner && showHidden && (
-        <div
-          onDragOver={(e) => !editPinsMode && e.preventDefault()}
-          onDrop={() => !editPinsMode && draggedPinId && movePinToTier(draggedPinId, 'hidden')}
-          onClick={() => !editPinsMode && selectedPinId && movePinToTier(selectedPinId, 'hidden')}
-          className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4"
-        >
-          <h3 className="mb-3 text-sm font-semibold text-zinc-400">
-            Приховані ({computed.hidden.length})
-          </h3>
-          <div className="flex flex-wrap items-start gap-2">
-            {computed.hidden.length === 0 ? (
-              <p className="text-xs text-zinc-500">Прихованих пінів немає</p>
-            ) : (
-              computed.hidden.map((id) => renderPin(id, 'hidden'))
-            )}
-          </div>
+              <div
+                className={`flex w-10 shrink-0 items-center justify-center text-base font-black sm:w-20 sm:text-xl ${tier.bg}`}
+              >
+                {tier.label}
+              </div>
+              <SortableContext items={computed[tier.id]} strategy={rectSortingStrategy}>
+                <div className="flex min-h-16 flex-1 flex-wrap items-start gap-1.5 p-1.5 sm:min-h-28 sm:gap-2 sm:p-2">
+                  {computed[tier.id].map((id) => renderPin(id, tier.id))}
+                </div>
+              </SortableContext>
+            </DroppableZone>
+          ))}
         </div>
-      )}
 
-      {isOwner && computed.unallocated.length > 0 && (
-        <div
-          onDragOver={(e) => !editPinsMode && e.preventDefault()}
-          onDrop={() =>
-            !editPinsMode && draggedPinId && movePinToTier(draggedPinId, 'unallocated')
-          }
-          onClick={() =>
-            !editPinsMode && selectedPinId && movePinToTier(selectedPinId, 'unallocated')
-          }
-          className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4"
-        >
-          <h3 className="mb-3 text-sm font-semibold text-zinc-400">
-            Нерозподілені ({computed.unallocated.length})
-          </h3>
-          <div className="flex flex-wrap items-start gap-2">
-            {computed.unallocated.map((id) => renderPin(id, 'unallocated'))}
-          </div>
-        </div>
-      )}
+        {isOwner && showHidden && (
+          <DroppableZone
+            id="hidden"
+            onClick={() => !editPinsMode && selectedPinId && movePinToTier(selectedPinId, 'hidden')}
+            className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4"
+          >
+            <h3 className="mb-3 text-sm font-semibold text-zinc-400">
+              Приховані ({computed.hidden.length})
+            </h3>
+            <SortableContext items={computed.hidden} strategy={rectSortingStrategy}>
+              <div className="flex flex-wrap items-start gap-1.5 sm:gap-2">
+                {computed.hidden.length === 0 ? (
+                  <p className="text-xs text-zinc-500">Прихованих пінів немає</p>
+                ) : (
+                  computed.hidden.map((id) => renderPin(id, 'hidden'))
+                )}
+              </div>
+            </SortableContext>
+          </DroppableZone>
+        )}
+
+        {isOwner && (
+          <DroppableZone
+            id="unallocated"
+            onClick={() =>
+              !editPinsMode && selectedPinId && movePinToTier(selectedPinId, 'unallocated')
+            }
+            className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4"
+          >
+            <h3 className="mb-3 text-sm font-semibold text-zinc-400">
+              Нерозподілені ({computed.unallocated.length})
+            </h3>
+            <SortableContext items={computed.unallocated} strategy={rectSortingStrategy}>
+              <div className="flex flex-wrap items-start gap-1.5 sm:gap-2">
+                {computed.unallocated.map((id) => renderPin(id, 'unallocated'))}
+              </div>
+            </SortableContext>
+          </DroppableZone>
+        )}
+
+        <DragOverlay dropAnimation={null}>
+          {activeDragPin ? (
+            <div className="flex w-16 will-change-transform flex-col overflow-hidden rounded-lg border border-amber-400 bg-zinc-900 shadow-lg ring-2 ring-amber-400/60 sm:w-24">
+              <div className="h-16 w-16 shrink-0 bg-zinc-800 sm:h-24 sm:w-24">
+                {activeDragPin.imageUrl ? (
+                  <img
+                    src={activeDragPin.imageUrl}
+                    alt={activeDragPin.text}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center p-1 text-center text-[11px] text-zinc-400">
+                    Без фото
+                  </div>
+                )}
+              </div>
+              <div className="line-clamp-2 px-1.5 py-1 text-center text-[11px] leading-tight text-zinc-200">
+                {activeDragPin.text}
+              </div>
+            </div>
+          ) : null}
+        </DragOverlay>
+      </DndContext>
 
       {isEditor && (
         <form
@@ -473,30 +710,31 @@ export default function TierListBoard({ category, tierList, currentUser, readOnl
 
             {searchError && <p className="mb-3 text-xs text-red-400">{searchError}</p>}
 
-            <div className="flex-1 overflow-y-auto pr-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">              <div className="grid grid-cols-3 gap-3 sm:grid-cols-8">
-              {searchResults.map((img, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => {
-                    setNewPinImage(img.original || img.thumbnail)
-                    setShowImageSearch(false)
-                  }}
-                  className="aspect-square w-full overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950 transition hover:border-amber-400"
-                >
-                  <img
-                    src={img.thumbnail || img.original}
-                    alt={img.title}
-                    className="h-full w-full object-cover"
-                  />
-                </button>
-              ))}
-              {!searchingImages && searchResults.length === 0 && !searchError && (
-                <p className="col-span-full py-10 text-center text-sm text-zinc-500">
-                  Введіть назву та натисніть «Шукати»
-                </p>
-              )}
-            </div>
+            <div className="flex-1 overflow-y-auto pr-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+              <div className="grid grid-cols-3 gap-3 sm:grid-cols-8">
+                {searchResults.map((img, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      setNewPinImage(img.original || img.thumbnail)
+                      setShowImageSearch(false)
+                    }}
+                    className="aspect-square w-full overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950 transition hover:border-amber-400"
+                  >
+                    <img
+                      src={img.thumbnail || img.original}
+                      alt={img.title}
+                      className="h-full w-full object-cover"
+                    />
+                  </button>
+                ))}
+                {!searchingImages && searchResults.length === 0 && !searchError && (
+                  <p className="col-span-full py-10 text-center text-sm text-zinc-500">
+                    Введіть назву та натисніть «Шукати»
+                  </p>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -562,6 +800,7 @@ export default function TierListBoard({ category, tierList, currentUser, readOnl
           </form>
         </div>
       )}
+
       {previewPin && (
         <div
           onClick={() => setPreviewPin(null)}
