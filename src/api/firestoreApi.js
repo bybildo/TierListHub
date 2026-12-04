@@ -76,6 +76,7 @@ export async function fetchCategoryPins(categoryId) {
     text: d.data().text || '',
     imageUrl: d.data().imageUrl || '',
     addedBy: d.data().addedBy || '',
+    addedAt: d.data().addedAt || null,
   }))
 }
 
@@ -84,6 +85,7 @@ export async function createPin(categoryId, { text, imageUrl, addedBy }) {
     text: text.trim(),
     imageUrl: imageUrl.trim(),
     addedBy,
+    addedAt: serverTimestamp(),
   }
   const ref = await addDoc(collection(db, 'categories', categoryId, 'pins'), payload)
   return { id: ref.id, ...payload }
