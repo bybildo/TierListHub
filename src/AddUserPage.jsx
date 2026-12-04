@@ -54,7 +54,7 @@ function AddUserPage({ onCancel, onCreated }) {
   }
 
   return (
-    <div className="min-h-screen bg-neutral-950 text-white flex items-center justify-center p-3 sm:p-6">
+    <div className="bg-neutral-950 text-white flex items-center justify-center">
       <form
         onSubmit={handleSubmit}
         className="w-full max-w-md bg-neutral-900 border border-neutral-800 rounded-2xl p-4 sm:p-6 space-y-4 sm:space-y-5"

@@ -4,9 +4,10 @@ import { defineConfig } from 'vite'
 
 // https://vite.dev/config/
 export default defineConfig({
-  base: '/Movie-TierList/',
+  base: '/TierListHub/',
   plugins: [react(), tailwindcss()],
   server: {
+    host: true,
     proxy: {
       '/api/serpapi': {
         target: 'https://serpapi.com',

@@ -83,7 +83,7 @@ function AuthorizationPage({ onAuthorized }) {
   }
 
   return (
-    <div className="min-h-screen bg-neutral-950 text-white flex flex-col items-center justify-center p-4 sm:p-6">
+    <div className="bg-neutral-950 text-white flex flex-col items-center justify-center p-4 sm:p-6 py-8">
       <h1 className="text-xl sm:text-2xl font-bold mb-8 text-center">
         Оберіть профіль
       </h1>
