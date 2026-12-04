@@ -53,14 +53,24 @@ export default function CategoryPage({ currentUser, onOpenAuth }) {
     [tierLists, currentUser],
   )
 
+  const sortedTierLists = useMemo(() => {
+    return [...tierLists].sort((a, b) => {
+      if (a.userId === category?.ownerId) return -1
+      if (b.userId === category?.ownerId) return 1
+      return 0
+    })
+  }, [tierLists, category])
+
   const activeTierList = useMemo(() => {
-    if (tierLists.length === 0) return null
+    if (sortedTierLists.length === 0) return null
+
     if (selectedTierListId) {
-      const found = tierLists.find((tl) => tl.id === selectedTierListId)
+      const found = sortedTierLists.find((tl) => tl.id === selectedTierListId)
       if (found) return found
     }
-    return tierLists[0]
-  }, [tierLists, selectedTierListId])
+
+    return sortedTierLists[0]
+  }, [sortedTierLists, selectedTierListId])
 
   // Modals state
   const [showEditCat, setShowEditCat] = useState(false)
@@ -238,7 +248,7 @@ export default function CategoryPage({ currentUser, onOpenAuth }) {
         ) : (
           <>
             <div className="mb-6 flex flex-wrap gap-2">
-              {tierLists.map((tl) => {
+              {sortedTierLists.map((tl) => {
                 const author = usersMap.get(tl.userId)
                 const isActive = activeTierList?.id === tl.id
 
@@ -246,11 +256,10 @@ export default function CategoryPage({ currentUser, onOpenAuth }) {
                   <button
                     key={tl.id}
                     onClick={() => setSelectedTierListId(tl.id)}
-                    className={`flex items-center gap-2.5 rounded-full border py-1.5 pr-4 pl-2 text-left transition ${
-                      isActive
-                        ? 'border-amber-500 bg-amber-500/15 text-white'
-                        : 'border-zinc-800 bg-zinc-900/70 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-900'
-                    }`}
+                    className={`flex items-center gap-2.5 rounded-full border py-1.5 pr-4 pl-2 text-left transition ${isActive
+                      ? 'border-amber-500 bg-amber-500/15 text-white'
+                      : 'border-zinc-800 bg-zinc-900/70 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-900'
+                      }`}
                   >
                     {author?.photoUrl ? (
                       <img

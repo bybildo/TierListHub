@@ -22,8 +22,14 @@ export default function HomePage({ currentUser, onOpenAuth }) {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
-    if (!q) return categories
-    return categories.filter((c) => c.name.toLowerCase().includes(q))
+
+    return [...categories]
+      .sort((a, b) => {
+        if (a.id === 'TkgYl0Rs30Z4TOsSrIuX') return -1
+        if (b.id === 'TkgYl0Rs30Z4TOsSrIuX') return 1
+        return 0
+      })
+      .filter((c) => c.name.toLowerCase().includes(q))
   }, [categories, search])
 
   const handleCreate = async (e) => {
