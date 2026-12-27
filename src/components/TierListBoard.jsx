@@ -28,6 +28,20 @@ const TIERS = [
   { id: 'd', label: 'D', bg: 'bg-red-600 text-black' },
 ]
 
+function formatDate(value) {
+  if (!value) return ''
+  let date = null
+  if (typeof value?.toDate === 'function') {
+    date = value.toDate()
+  } else if (typeof value?.seconds === 'number') {
+    date = new Date(value.seconds * 1000)
+  } else {
+    date = new Date(value)
+  }
+  if (!date || Number.isNaN(date.getTime())) return ''
+  return date.toLocaleDateString('uk-UA')
+}
+
 function DroppableZone({ id, className, onClick, children }) {
   const { setNodeRef } = useDroppable({ id })
   return (
@@ -113,6 +127,11 @@ const SortablePin = memo(function SortablePin({
         }`}
       >
         {pin.text}
+        {isExpanded && formatDate(pin.addedAt) && (
+          <div className="mt-1 text-[9px] text-zinc-500">
+            {formatDate(pin.addedAt)}
+          </div>
+        )}
       </div>
     </div>
   )
@@ -496,7 +515,7 @@ export default function TierListBoard({ category, tierList, currentUser, readOnl
             {editPinsMode
               ? 'Режим редагування: натисни на пін, щоб змінити текст або фото'
               : isOwner
-                ? 'Перетягуй піни (на телефоні — затисни) або натисни, щоб перемістити'
+                ? 'Перетягуй піни або натисни, щоб перемістити'
                 : ''}
           </p>
           <div className="flex flex-wrap items-center gap-2">
@@ -831,6 +850,11 @@ export default function TierListBoard({ category, tierList, currentUser, readOnl
             <p className="mt-3 text-center text-base font-medium text-white">
               {previewPin.text}
             </p>
+            {formatDate(previewPin.addedAt) && (
+              <p className="mt-1 text-center text-xs text-zinc-400">
+                Додано: {formatDate(previewPin.addedAt)}
+              </p>
+            )}
           </div>
         </div>
       )}

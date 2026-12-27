@@ -3,6 +3,20 @@ import { useNavigate } from 'react-router-dom'
 import { FolderPlus, Search, Layers } from 'lucide-react'
 import { useCategories, useCreateCategory, useUsers } from '../hooks/useTierListQueries'
 
+function formatCreatedAt(value) {
+  if (!value) return ''
+  let date = null
+  if (typeof value?.toDate === 'function') {
+    date = value.toDate()
+  } else if (typeof value?.seconds === 'number') {
+    date = new Date(value.seconds * 1000)
+  } else {
+    date = new Date(value)
+  }
+  if (!date || Number.isNaN(date.getTime())) return ''
+  return date.toLocaleDateString('uk-UA')
+}
+
 export default function HomePage({ currentUser, onOpenAuth }) {
   const navigate = useNavigate()
   const { data: categories = [], isLoading } = useCategories()
@@ -105,6 +119,7 @@ export default function HomePage({ currentUser, onOpenAuth }) {
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((cat) => {
             const owner = usersMap.get(cat.ownerId)
+            const formattedDate = formatCreatedAt(cat.createdAt)
             return (
               <button
                 key={cat.id}
@@ -128,20 +143,29 @@ export default function HomePage({ currentUser, onOpenAuth }) {
                   <h2 className="truncate text-lg font-semibold text-white group-hover:text-amber-400">
                     {cat.name}
                   </h2>
-                  {owner && (
-                    <div className="mt-2 flex items-center gap-2 text-xs text-zinc-400">
-                      {owner.photoUrl ? (
-                        <img
-                          src={owner.photoUrl}
-                          alt={owner.name}
-                          className="h-5 w-5 rounded-full object-cover"
-                        />
-                      ) : (
-                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-zinc-800 text-[10px] font-bold text-zinc-300">
-                          {owner.name.charAt(0).toUpperCase()}
-                        </span>
+                  {(owner || formattedDate) && (
+                    <div className="mt-2 flex items-center justify-between gap-2 text-xs text-zinc-400">
+                      <div className="flex min-w-0 items-center gap-2">
+                        {owner && (
+                          <>
+                            {owner.photoUrl ? (
+                              <img
+                                src={owner.photoUrl}
+                                alt={owner.name}
+                                className="h-5 w-5 shrink-0 rounded-full object-cover"
+                              />
+                            ) : (
+                              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-[10px] font-bold text-zinc-300">
+                                {owner.name.charAt(0).toUpperCase()}
+                              </span>
+                            )}
+                            <span className="truncate">Автор: {owner.name}</span>
+                          </>
+                        )}
+                      </div>
+                      {formattedDate && (
+                        <span className="shrink-0 text-zinc-500">{formattedDate}</span>
                       )}
-                      <span>Автор: {owner.name}</span>
                     </div>
                   )}
                 </div>
